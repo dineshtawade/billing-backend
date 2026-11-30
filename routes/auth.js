@@ -1,0 +1,52 @@
+const bcrypt = require("bcryptjs");
+const express = require("express");
+const jwt = require("jsonwebtoken");
+const Admin = require("../models/Admin");
+const requireAdmin = require("../middleware/requireAdmin");
+
+const router = express.Router();
+const sessionDurationMs = 30 * 24 * 60 * 60 * 1000;
+const cookieOptions = {
+  httpOnly: true,
+  sameSite: "lax",
+  secure: process.env.NODE_ENV === "production",
+  maxAge: sessionDurationMs,
+  path: "/",
+};
+
+router.post("/login", async (req, res, next) => {
+  try {
+    const { username, password } = req.body;
+    if (typeof username !== "string" || typeof password !== "string" || !username || !password) {
+      return res.status(400).json({ message: "Enter your username and password." });
+    }
+
+    const admin = await Admin.findOne({ username: username.trim() });
+    if (!admin || !(await bcrypt.compare(password, admin.passwordHash))) {
+      return res.status(401).json({ message: "Incorrect username or password." });
+    }
+
+    const token = jwt.sign({ sub: admin.id }, process.env.JWT_SECRET, { expiresIn: "30d" });
+    res.cookie("adminToken", token, cookieOptions);
+    return res.json({ admin: { username: admin.username } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get("/me", requireAdmin, async (req, res, next) => {
+  try {
+    const admin = await Admin.findById(req.adminId).select("username");
+    if (!admin) return res.status(401).json({ message: "Admin account not found." });
+    return res.json({ admin: { username: admin.username } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post("/logout", (_req, res) => {
+  res.clearCookie("adminToken", { ...cookieOptions, maxAge: undefined });
+  res.json({ message: "Signed out." });
+});
+
+module.exports = router;
