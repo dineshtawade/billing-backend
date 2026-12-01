@@ -50,4 +50,40 @@ router.post("/logout", (_req, res) => {
   res.json({ message: "Signed out." });
 });
 
+router.post("/change-password", requireAdmin, async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (typeof currentPassword !== "string" || typeof newPassword !== "string" || !currentPassword || !newPassword) {
+      return res.status(400).json({ message: "Enter your current password and a new password." });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({ message: "New password must be at least 8 characters." });
+    }
+    if (newPassword.length > 128) {
+      return res.status(400).json({ message: "New password must be 128 characters or fewer." });
+    }
+    if (newPassword === currentPassword) {
+      return res.status(400).json({ message: "New password must be different from your current password." });
+    }
+
+    const admin = await Admin.findById(req.adminId);
+    if (!admin) {
+      return res.status(401).json({ message: "Admin account not found." });
+    }
+    const matches = await bcrypt.compare(currentPassword, admin.passwordHash);
+    if (!matches) {
+      return res.status(401).json({ message: "Current password is incorrect." });
+    }
+
+    admin.passwordHash = await bcrypt.hash(newPassword, 12);
+    await admin.save();
+
+    const token = jwt.sign({ sub: admin.id }, process.env.JWT_SECRET, { expiresIn: "30d" });
+    res.cookie("adminToken", token, cookieOptions);
+    return res.json({ message: "Password updated successfully.", token });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 module.exports = router;
