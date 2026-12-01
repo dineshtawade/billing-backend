@@ -18,17 +18,42 @@ if (!process.env.JWT_SECRET) {
   throw new Error("JWT_SECRET must be set in the backend environment.");
 }
 
-app.use(helmet());
+app.set("trust proxy", 1);
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL || "http://localhost:5173",
+    origin: true,
     credentials: true,
   }),
 );
 app.use(express.json({ limit: "100kb" }));
 app.use(cookieParser());
 
+let connectionPromise = null;
+function connectDatabase() {
+  if (mongoose.connection.readyState === 1) {
+    return Promise.resolve();
+  }
+  if (!connectionPromise) {
+    connectionPromise = mongoose
+      .connect(process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/food-center")
+      .catch((error) => {
+        connectionPromise = null;
+        throw error;
+      });
+  }
+  return connectionPromise;
+}
+
 app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+app.use(async (_req, _res, next) => {
+  try {
+    await connectDatabase();
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+});
 app.use(
   "/api/auth/login",
   rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false }),
@@ -55,12 +80,15 @@ app.use((err, _req, res, _next) => {
   return res.status(500).json({ message: "Something went wrong. Please try again." });
 });
 
-mongoose
-  .connect(process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/food-center")
-  .then(() => {
-    app.listen(port, () => console.log(`Food Center API listening on port ${port}`));
-  })
-  .catch((error) => {
-    console.error("Could not connect to MongoDB:", error.message);
-    process.exit(1);
-  });
+if (require.main === module) {
+  connectDatabase()
+    .then(() => {
+      app.listen(port, () => console.log(`Food Center API listening on port ${port}`));
+    })
+    .catch((error) => {
+      console.error("Could not connect to MongoDB:", error.message);
+      process.exit(1);
+    });
+}
+
+module.exports = app;

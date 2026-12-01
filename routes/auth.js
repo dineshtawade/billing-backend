@@ -6,10 +6,11 @@ const requireAdmin = require("../middleware/requireAdmin");
 
 const router = express.Router();
 const sessionDurationMs = 30 * 24 * 60 * 60 * 1000;
+const isCrossOriginHttps = process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
 const cookieOptions = {
   httpOnly: true,
-  sameSite: "lax",
-  secure: process.env.NODE_ENV === "production",
+  sameSite: isCrossOriginHttps ? "none" : "lax",
+  secure: isCrossOriginHttps,
   maxAge: sessionDurationMs,
   path: "/",
 };
@@ -28,7 +29,7 @@ router.post("/login", async (req, res, next) => {
 
     const token = jwt.sign({ sub: admin.id }, process.env.JWT_SECRET, { expiresIn: "30d" });
     res.cookie("adminToken", token, cookieOptions);
-    return res.json({ admin: { username: admin.username } });
+    return res.json({ admin: { username: admin.username }, token });
   } catch (error) {
     return next(error);
   }

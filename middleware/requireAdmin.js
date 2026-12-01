@@ -1,7 +1,12 @@
 const jwt = require("jsonwebtoken");
 
 module.exports = function requireAdmin(req, res, next) {
-  const token = req.cookies.adminToken;
+  const authHeader = req.headers.authorization;
+  const bearerToken =
+    typeof authHeader === "string" && authHeader.startsWith("Bearer ")
+      ? authHeader.slice(7).trim()
+      : "";
+  const token = req.cookies.adminToken || bearerToken;
   if (!token) {
     return res.status(401).json({ message: "Please sign in to continue." });
   }
